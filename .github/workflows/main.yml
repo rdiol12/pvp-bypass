@@ -57,6 +57,10 @@ jobs:
           $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
           $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
 
+          if (-not (Test-Path $msbuild)) {
+            throw "MSBuild.exe not found at $msbuild"
+          }
+
           $msbuildArgs = @(
             ".\driver\DriverProject.vcxproj",
             "/p:Configuration=Release",
@@ -66,8 +70,15 @@ jobs:
             "/v:minimal"
           )
 
+          if ($env:SdkProps) { $msbuildArgs += "/p:SdkProps=$($env:SdkProps)" }
+          if ($env:WdkProps) { $msbuildArgs += "/p:WdkProps=$($env:WdkProps)" }
+          if ($env:SdkTargets) { $msbuildArgs += "/p:SdkTargets=$($env:SdkTargets)" }
+          if ($env:WdkTargets) { $msbuildArgs += "/p:WdkTargets=$($env:WdkTargets)" }
+
           & $msbuild @msbuildArgs
-          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSBuild failed with exit code $LASTEXITCODE."
+          }
 
           Get-ChildItem ".\driver\x64\Release" -Filter "*.sys" | Copy-Item -Destination ".\out" -Force
 
