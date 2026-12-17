@@ -22,11 +22,26 @@ jobs:
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Restore WDK NuGet package
+      - name: Restore SDK and WDK NuGet packages
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path ".\packages" | Out-Null
+          nuget install Microsoft.Windows.SDK.cpp.x64 -OutputDirectory ".\packages" -NonInteractive
           nuget install Microsoft.Windows.WDK.x64 -OutputDirectory ".\packages" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed with exit code $LASTEXITCODE." }
+
+          $sdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
+          $wdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
+          $sdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
+          $wdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
+
+          if (-not $sdkProps) { throw "Microsoft.Windows.SDK.cpp.x64.props not found." }
+          if (-not $wdkProps) { throw "Microsoft.Windows.WDK.x64.props not found." }
+
+          "SdkProps=$($sdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($sdkTargets) { "SdkTargets=$($sdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
       - name: Build clear_ppl.exe (Userland)
         shell: cmd
@@ -38,23 +53,22 @@ jobs:
       - name: Build QuitPPLs.sys (Kernel Driver)
         shell: pwsh
         run: |
-          $wdkPkg = Get-ChildItem ".\packages" -Directory -Filter "Microsoft.Windows.WDK.x64.*" | Sort-Object Name -Descending | Select-Object -First 1
-          if (-not $wdkPkg) { throw "WDK NuGet package was not found." }
-          $wdkProps = Get-ChildItem $wdkPkg.FullName -Recurse -Filter "*.props" | Select-Object -First 1
-          if (-not $wdkProps) { throw "WDK .props file was not found." }
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
           $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
+
           $msbuildArgs = @(
             ".\driver\QuitPPLs.vcxproj",
             "/p:Configuration=Release",
             "/p:Platform=x64",
-            "/p:ForceImportBeforeCppTargets=$($wdkProps.FullName)",
+            "/p:ForceImportBeforeCppTargets=$env:SdkProps;$env:WdkProps",
             "/t:Rebuild",
             "/v:minimal"
           )
+
           & $msbuild @msbuildArgs
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+
           Copy-Item ".\driver\x64\Release\QuitPPLs.sys" ".\out\QuitPPLs.sys" -Force
 
       - name: Upload build artifacts
