@@ -42,4 +42,8 @@
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets" Condition="'$(_SdkTargetsFile)' != '' or '$(_WdkTargetsFile)' != ''">
+    <Import Project="$(_SdkTargetsFile)" Condition="Exists('$(_SdkTargetsFile)')" />
+    <Import Project="$(_WdkTargetsFile)" Condition="Exists('$(_WdkTargetsFile)')" />
+  </ImportGroup>
 </Project>
