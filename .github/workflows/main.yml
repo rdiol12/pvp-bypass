@@ -61,7 +61,6 @@ jobs:
             ".\driver\QuitPPLs.vcxproj",
             "/p:Configuration=Release",
             "/p:Platform=x64",
-            "/p:ForceImportBeforeCppTargets=$env:SdkProps;$env:WdkProps",
             "/t:Rebuild",
             "/v:minimal"
           )
