@@ -2,9 +2,13 @@ name: Build QuitPPLs Driver and Userland
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
   pull_request:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -36,14 +40,11 @@ jobs:
         run: |
           $wdkPkg = Get-ChildItem ".\packages" -Directory -Filter "Microsoft.Windows.WDK.x64.*" | Sort-Object Name -Descending | Select-Object -First 1
           if (-not $wdkPkg) { throw "WDK NuGet package was not found." }
-
           $wdkProps = Get-ChildItem $wdkPkg.FullName -Recurse -Filter "*.props" | Select-Object -First 1
           if (-not $wdkProps) { throw "WDK .props file was not found." }
-
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
           $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
-
           $msbuildArgs = @(
             ".\driver\QuitPPLs.vcxproj",
             "/p:Configuration=Release",
@@ -52,15 +53,12 @@ jobs:
             "/t:Rebuild",
             "/v:minimal"
           )
-
           & $msbuild @msbuildArgs
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
-
           Copy-Item ".\driver\x64\Release\QuitPPLs.sys" ".\out\QuitPPLs.sys" -Force
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: QuitPPLs-x64-Release
-          path: ./out/*TargetsPath)\Microsoft.Cpp.targets" />
-</Project>
+          path: "./out/*"
