@@ -1,0 +1,56 @@
+name: Build QuitPPLs Driver and Userland
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore SDK and WDK NuGet packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ".\packages" | Out-Null
+          nuget install Microsoft.Windows.SDK.cpp.x64 -OutputDirectory ".\packages" -NonInteractive
+          nuget install Microsoft.Windows.WDK.x64 -OutputDirectory ".\packages" -NonInteractive
+          if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed with exit code $LASTEXITCODE." }
+
+      - name: Build clear_ppl.exe (Userland)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if not exist ".\out" mkdir ".\out"
+          cl /nologo /W4 /O2 "userland\clear_ppl.c" /Fe:".\out\clear_ppl.exe" /link advapi32.lib
+
+      - name: Build QuitPPLs.sys (Kernel Driver)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
+
+          & $msbuild ".\driver\QuitPPLs.vcxproj" /p:Configuration=Release /p:Platform=x64 /t:Rebuild /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+
+          Copy-Item ".\driver\x64\Release\QuitPPLs.sys" ".\out\QuitPPLs.sys" -Force
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuitPPLs-x64-Release
+          path: "./out/*"

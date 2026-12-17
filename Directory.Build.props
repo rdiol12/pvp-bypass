@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <_SdkPropsFile Condition="'$(_SdkPropsFile)' == ''">$([MSBuild]::FirstOrDefault($([System.IO.Directory]::GetFiles('$(MSBuildThisFileDirectory)packages', 'Microsoft.Windows.SDK.cpp.x64.props', System.IO.SearchOption.AllDirectories))))</_SdkPropsFile>
+    <_WdkPropsFile Condition="'$(_WdkPropsFile)' == ''">$([MSBuild]::FirstOrDefault($([System.IO.Directory]::GetFiles('$(MSBuildThisFileDirectory)packages', 'Microsoft.Windows.WDK.x64.props', System.IO.SearchOption.AllDirectories))))</_WdkPropsFile>
+    <_SdkTargetsFile Condition="'$(_SdkTargetsFile)' == ''">$([MSBuild]::FirstOrDefault($([System.IO.Directory]::GetFiles('$(MSBuildThisFileDirectory)packages', 'Microsoft.Windows.SDK.cpp.x64.targets', System.IO.SearchOption.AllDirectories))))</_SdkTargetsFile>
+    <_WdkTargetsFile Condition="'$(_WdkTargetsFile)' == ''">$([MSBuild]::FirstOrDefault($([System.IO.Directory]::GetFiles('$(MSBuildThisFileDirectory)packages', 'Microsoft.Windows.WDK.x64.targets', System.IO.SearchOption.AllDirectories))))</_WdkTargetsFile>
+  </PropertyGroup>
+
+  <Import Project="$(_SdkPropsFile)" Condition="Exists('$(_SdkPropsFile)')" />
+  <Import Project="$(_WdkPropsFile)" Condition="Exists('$(_WdkPropsFile)')" />
+
+  <ImportGroup Label="AfterCppTargets">
+    <Import Project="$(_SdkTargetsFile)" Condition="Exists('$(_SdkTargetsFile)')" />
+    <Import Project="$(_WdkTargetsFile)" Condition="Exists('$(_WdkTargetsFile)')" />
+  </ImportGroup>
+</Project>
