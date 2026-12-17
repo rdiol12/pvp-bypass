@@ -80,6 +80,7 @@ jobs:
             "/p:Platform=x64",
             "/p:WindowsTargetPlatformVersion=$($env:WindowsSdkVersion)",
             "/p:WindowsSdkDir=$($env:WindowsSdkDir)",
+            "/p:VisualStudioVersion=17.0",
             "/t:Rebuild",
             "/v:minimal"
           )
