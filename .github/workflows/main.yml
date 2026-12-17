@@ -1,4 +1,4 @@
-name: Build QuitPPLs Driver and Userland
+name: Build and Diagnose SDK Environment
 
 on:
   push:
@@ -30,18 +30,42 @@ jobs:
           nuget install Microsoft.Windows.WDK.x64 -OutputDirectory ".\packages" -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed with exit code $LASTEXITCODE." }
 
-          $sdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
-          $wdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
-          $sdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
-          $wdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
+      - name: Collect Windows Kits, Registry, and NuGet package diagnostics
+        shell: pwsh
+        run: |
+          Write-Host "=== Windows Kits 10 Directories ==="
+          foreach ($sub in @("Include", "Lib", "bin")) {
+            $dirPath = Join-Path "C:\Program Files (x86)\Windows Kits\10" $sub
+            Write-Host "-- $dirPath --"
+            if (Test-Path $dirPath) {
+              Get-ChildItem -Path $dirPath -Directory | Select-Object -ExpandProperty Name
+            } else {
+              Write-Host "Not found"
+            }
+          }
 
-          if (-not $sdkProps) { throw "Microsoft.Windows.SDK.cpp.x64.props not found." }
-          if (-not $wdkProps) { throw "Microsoft.Windows.WDK.x64.props not found." }
+          Write-Host "=== Windows SDK Registry Entries ==="
+          $regPaths = @(
+            "HKLM:\SOFTWARE\Microsoft\Microsoft SDKs\Windows\v10.0",
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\Windows\v10.0",
+            "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots"
+          )
+          foreach ($rp in $regPaths) {
+            Write-Host "-- $rp --"
+            if (Test-Path $rp) {
+              Get-ItemProperty -Path $rp | Format-List *
+            } else {
+              Write-Host "Registry key not found"
+            }
+          }
 
-          "SdkProps=$($sdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          if ($sdkTargets) { "SdkTargets=$($sdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
-          if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          Write-Host "=== Packages Directory ==="
+          $pkgPath = ".\packages"
+          if (Test-Path $pkgPath) {
+            Get-ChildItem -Path $pkgPath -Directory | Select-Object -ExpandProperty Name
+          } else {
+            Write-Host "packages directory not found"
+          }
 
       - name: Build clear_ppl.exe (Userland)
         shell: cmd
@@ -50,28 +74,8 @@ jobs:
           if not exist ".\out" mkdir ".\out"
           cl /nologo /W4 /O2 "userland\clear_ppl.c" /Fe:".\out\clear_ppl.exe" /link advapi32.lib
 
-      - name: Build QuitPPLs.sys (Kernel Driver)
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
-          $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
-
-          $msbuildArgs = @(
-            ".\driver\QuitPPLs.vcxproj",
-            "/p:Configuration=Release",
-            "/p:Platform=x64",
-            "/t:Rebuild",
-            "/v:minimal"
-          )
-
-          & $msbuild @msbuildArgs
-          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
-
-          Copy-Item ".\driver\x64\Release\QuitPPLs.sys" ".\out\QuitPPLs.sys" -Force
-
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: QuitPPLs-x64-Release
+          name: build-x64-output
           path: "./out/*"
