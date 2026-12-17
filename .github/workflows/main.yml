@@ -1,0 +1,104 @@
+name: Build QuitPPLs Driver and Userland
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore WDK NuGet package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ".\packages" | Out-Null
+          nuget install Microsoft.Windows.WDK.x64 -OutputDirectory ".\packages" -NonInteractive
+
+      - name: Build clear_ppl.exe (Userland)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if not exist ".\out" mkdir ".\out"
+          cl /nologo /W4 /O2 "userland\clear_ppl.c" /Fe:".\out\clear_ppl.exe" /link advapi32.lib
+
+      - name: Build QuitPPLs.sys (Kernel Driver)
+        shell: pwsh
+        run: |
+          $wdkPkg = Get-ChildItem ".\packages" -Directory -Filter "Microsoft.Windows.WDK.x64.*" | Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $wdkPkg) { throw "WDK NuGet package was not found." }
+          $wdkProps = Get-ChildItem $wdkPkg.FullName -Recurse -Filter "*.props" | Select-Object -First 1
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
+
+          & $msbuild ".\driver\QuitPPLs.vcxproj" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:ForceImportBeforeCppTargets="$($wdkProps.FullName)" `
+            /t:Rebuild `
+            /v:minimal
+
+          Copy-Item ".\driver\x64\Release\QuitPPLs.sys" ".\out\QuitPPLs.sys" -Force
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuitPPLs-x64-Release
+          path: ./out/*
+2. driver/QuitPPLs.vcxproj
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7C4D8B9A-3E21-4B8F-9A11-2D5E6F7A8B9C}</ProjectGuid>
+    <RootNamespace>QuitPPLs</RootNamespace>
+    <ProjectName>QuitPPLs</ProjectName>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>WDM</DriverType>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <ItemGroup>
+    <ClCompile Include="QuitPPLs.c" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
