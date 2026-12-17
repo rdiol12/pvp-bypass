@@ -1,4 +1,4 @@
-name: Build and Diagnose SDK Environment
+name: Build Userland and Driver (x64)
 
 on:
   push:
@@ -22,50 +22,26 @@ jobs:
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Restore SDK and WDK NuGet packages
+      - name: Restore SDK and WDK NuGet packages (10.0.26100.6584)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path ".\packages" | Out-Null
-          nuget install Microsoft.Windows.SDK.cpp.x64 -OutputDirectory ".\packages" -NonInteractive
-          nuget install Microsoft.Windows.WDK.x64 -OutputDirectory ".\packages" -NonInteractive
+          nuget install Microsoft.Windows.SDK.cpp.x64 -Version 10.0.26100.6584 -OutputDirectory ".\packages" -NonInteractive
+          nuget install Microsoft.Windows.WDK.x64 -Version 10.0.26100.6584 -OutputDirectory ".\packages" -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed with exit code $LASTEXITCODE." }
 
-      - name: Collect Windows Kits, Registry, and NuGet package diagnostics
-        shell: pwsh
-        run: |
-          Write-Host "=== Windows Kits 10 Directories ==="
-          foreach ($sub in @("Include", "Lib", "bin")) {
-            $dirPath = Join-Path "C:\Program Files (x86)\Windows Kits\10" $sub
-            Write-Host "-- $dirPath --"
-            if (Test-Path $dirPath) {
-              Get-ChildItem -Path $dirPath -Directory | Select-Object -ExpandProperty Name
-            } else {
-              Write-Host "Not found"
-            }
-          }
+          $sdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
+          $wdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
+          $sdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
+          $wdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
 
-          Write-Host "=== Windows SDK Registry Entries ==="
-          $regPaths = @(
-            "HKLM:\SOFTWARE\Microsoft\Microsoft SDKs\Windows\v10.0",
-            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\Windows\v10.0",
-            "HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots"
-          )
-          foreach ($rp in $regPaths) {
-            Write-Host "-- $rp --"
-            if (Test-Path $rp) {
-              Get-ItemProperty -Path $rp | Format-List *
-            } else {
-              Write-Host "Registry key not found"
-            }
-          }
+          if (-not $sdkProps) { throw "Microsoft.Windows.SDK.cpp.x64.props not found." }
+          if (-not $wdkProps) { throw "Microsoft.Windows.WDK.x64.props not found." }
 
-          Write-Host "=== Packages Directory ==="
-          $pkgPath = ".\packages"
-          if (Test-Path $pkgPath) {
-            Get-ChildItem -Path $pkgPath -Directory | Select-Object -ExpandProperty Name
-          } else {
-            Write-Host "packages directory not found"
-          }
+          "SdkProps=$($sdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($sdkTargets) { "SdkTargets=$($sdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
       - name: Build clear_ppl.exe (Userland)
         shell: cmd
@@ -73,6 +49,27 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if not exist ".\out" mkdir ".\out"
           cl /nologo /W4 /O2 "userland\clear_ppl.c" /Fe:".\out\clear_ppl.exe" /link advapi32.lib
+
+      - name: Build Driver (x64)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $msbuild = Join-Path $vsPath "MSBuild\Current\Bin\MSBuild.exe"
+
+          $msbuildArgs = @(
+            ".\driver\DriverProject.vcxproj",
+            "/p:Configuration=Release",
+            "/p:Platform=x64",
+            "/p:WindowsTargetPlatformVersion=10.0.26100.0",
+            "/t:Rebuild",
+            "/v:minimal"
+          )
+
+          & $msbuild @msbuildArgs
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+
+          Get-ChildItem ".\driver\x64\Release" -Filter "*.sys" | Copy-Item -Destination ".\out" -Force
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
