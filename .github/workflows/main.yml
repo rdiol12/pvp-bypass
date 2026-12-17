@@ -37,6 +37,19 @@ jobs:
           "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
+      - name: Install Windows SDK 10.0.26100
+        shell: pwsh
+        run: |
+          winget install --id Microsoft.WindowsSDK.10.0.26100 --exact --silent --accept-package-agreements --accept-source-agreements
+          if ($LASTEXITCODE -ne 0) { throw "Windows SDK install failed with exit code $LASTEXITCODE." }
+
+      - name: Show installed Windows Kits
+        shell: pwsh
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10"
+          Get-ChildItem (Join-Path $kits "Include") -Directory | ForEach-Object { "Include: $($_.Name)" }
+          Get-ChildItem (Join-Path $kits "Lib") -Directory | ForEach-Object { "Lib: $($_.Name)" }
+
       - name: Pick installed Windows SDK version
         shell: pwsh
         run: |
