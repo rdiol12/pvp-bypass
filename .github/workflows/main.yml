@@ -22,25 +22,19 @@ jobs:
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2
 
-      - name: Restore SDK and WDK NuGet packages (10.0.26100.6584)
+      - name: Restore WDK NuGet package (10.0.26100.6584)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path ".\packages" | Out-Null
-          nuget install Microsoft.Windows.SDK.cpp.x64 -Version 10.0.26100.6584 -OutputDirectory ".\packages" -NonInteractive
           nuget install Microsoft.Windows.WDK.x64 -Version 10.0.26100.6584 -OutputDirectory ".\packages" -NonInteractive
           if ($LASTEXITCODE -ne 0) { throw "NuGet restore failed with exit code $LASTEXITCODE." }
 
-          $sdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
           $wdkProps = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.props" | Sort-Object FullName -Descending | Select-Object -First 1
-          $sdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.SDK.cpp.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
           $wdkTargets = Get-ChildItem ".\packages" -Recurse -Filter "Microsoft.Windows.WDK.x64.targets" | Sort-Object FullName -Descending | Select-Object -First 1
 
-          if (-not $sdkProps) { throw "Microsoft.Windows.SDK.cpp.x64.props not found." }
           if (-not $wdkProps) { throw "Microsoft.Windows.WDK.x64.props not found." }
 
-          "SdkProps=$($sdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          if ($sdkTargets) { "SdkTargets=$($sdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
           if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
       - name: Pick installed Windows SDK version
@@ -80,9 +74,7 @@ jobs:
             "/v:minimal"
           )
 
-          if ($env:SdkProps) { $msbuildArgs += "/p:SdkProps=$($env:SdkProps)" }
           if ($env:WdkProps) { $msbuildArgs += "/p:WdkProps=$($env:WdkProps)" }
-          if ($env:SdkTargets) { $msbuildArgs += "/p:SdkTargets=$($env:SdkTargets)" }
           if ($env:WdkTargets) { $msbuildArgs += "/p:WdkTargets=$($env:WdkTargets)" }
 
           & $msbuild @msbuildArgs
