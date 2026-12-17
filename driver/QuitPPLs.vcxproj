@@ -18,6 +18,8 @@
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <Import Project="$(SdkProps)" Condition="'$(SdkProps)' != '' and Exists('$(SdkProps)')" />
+  <Import Project="$(WdkProps)" Condition="'$(WdkProps)' != '' and Exists('$(WdkProps)')" />
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <TargetVersion>Windows10</TargetVersion>
