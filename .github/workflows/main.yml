@@ -43,6 +43,16 @@ jobs:
           if ($sdkTargets) { "SdkTargets=$($sdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
           if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
+      - name: Pick installed Windows SDK version
+        shell: pwsh
+        run: |
+          $inc = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include"
+          $ver = Get-ChildItem $inc -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' } |
+                 Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty Name
+          if (-not $ver) { throw "No Windows SDK found under $inc" }
+          Write-Host "Using installed Windows SDK $ver"
+          "WindowsSdkVersion=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Build clear_ppl.exe (Userland)
         shell: cmd
         run: |
@@ -65,7 +75,7 @@ jobs:
             ".\driver\QuitPPLs.vcxproj",
             "/p:Configuration=Release",
             "/p:Platform=x64",
-            "/p:WindowsTargetPlatformVersion=10.0.26100.6584",
+            "/p:WindowsTargetPlatformVersion=$($env:WindowsSdkVersion)",
             "/t:Rebuild",
             "/v:minimal"
           )
