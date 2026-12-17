@@ -37,19 +37,6 @@ jobs:
           "WdkProps=$($wdkProps.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if ($wdkTargets) { "WdkTargets=$($wdkTargets.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
 
-      - name: Install Windows SDK 10.0.26100
-        shell: pwsh
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP "winsdksetup.exe"
-          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/?linkid=2272610" -OutFile $installer -UseBasicParsing
-          $p = Start-Process -FilePath $installer -ArgumentList "/features OptionId.WindowsDesktopDebuggers OptionId.WindowsDesktopSoftwareDevelopmentKit /quiet /norestart" -Wait -PassThru
-          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Windows SDK installer failed with exit code $($p.ExitCode)." }
-          $inc = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include"
-          if (-not (Test-Path (Join-Path $inc "10.0.26100.0"))) {
-            Get-ChildItem $inc -Directory | ForEach-Object { "Found: $($_.Name)" }
-            throw "Windows SDK 10.0.26100.0 is not installed after the installer ran."
-          }
-
       - name: Show installed Windows Kits
         shell: pwsh
         run: |
@@ -60,12 +47,14 @@ jobs:
       - name: Pick installed Windows SDK version
         shell: pwsh
         run: |
-          $inc = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\Include"
+          $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10"
+          $inc = Join-Path $kits "Include"
           $ver = Get-ChildItem $inc -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' } |
                  Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty Name
           if (-not $ver) { throw "No Windows SDK found under $inc" }
           Write-Host "Using installed Windows SDK $ver"
           "WindowsSdkVersion=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "WindowsSdkDir=$kits\" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build clear_ppl.exe (Userland)
         shell: cmd
@@ -90,6 +79,7 @@ jobs:
             "/p:Configuration=Release",
             "/p:Platform=x64",
             "/p:WindowsTargetPlatformVersion=$($env:WindowsSdkVersion)",
+            "/p:WindowsSdkDir=$($env:WindowsSdkDir)",
             "/t:Rebuild",
             "/v:minimal"
           )
